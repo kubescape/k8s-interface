@@ -157,6 +157,9 @@ func GetWorkloadsImages(workload k8sinterface.IWorkload) map[string]string {
 	return images
 }
 
+// DockerConfig maps registry server addresses to their credentials. It is the
+// content of a kubernetes.io/dockercfg secret, and the "auths" section of a
+// kubernetes.io/dockerconfigjson secret.
 type DockerConfig map[string]registry.AuthConfig
 
 type DockerConfigJsonstructure struct {
@@ -204,6 +207,10 @@ func parseDecodedSecret(sec map[string]string) (string, string) {
 
 }
 
+// GetSecretContent decodes the registry credentials held in a secret. A
+// kubernetes.io/dockerconfigjson secret is returned as DockerConfigJsonstructure,
+// a kubernetes.io/dockercfg secret as DockerConfig, and any other secret as a
+// *registry.AuthConfig built from its username and password keys.
 func GetSecretContent(secret *corev1.Secret) (interface{}, error) {
 
 	// Secret types- https://github.com/kubernetes/kubernetes/blob/7693a1d5fe2a35b6e2e205f03ae9b3eddcdabc6b/pkg/apis/core/types.go#L4394-L4478
@@ -211,6 +218,13 @@ func GetSecretContent(secret *corev1.Secret) (interface{}, error) {
 	case corev1.SecretTypeDockerConfigJson:
 		sec := DockerConfigJsonstructure{}
 		if err := json.Unmarshal(secret.Data[corev1.DockerConfigJsonKey], &sec); err != nil {
+			return nil, err
+		}
+		return sec, nil
+	case corev1.SecretTypeDockercfg:
+		// the legacy ~/.dockercfg format: the registry map without the "auths" wrapper
+		sec := DockerConfig{}
+		if err := json.Unmarshal(secret.Data[corev1.DockerConfigKey], &sec); err != nil {
 			return nil, err
 		}
 		return sec, nil
@@ -254,6 +268,7 @@ func ParseSecret(res *corev1.Secret) ([]registry.AuthConfig, error) {
 	return sec, nil
 }
 
+// ReadSecret returns the registry credentials in a value returned by GetSecretContent.
 func ReadSecret(secret interface{}) ([]registry.AuthConfig, error) {
 	// Store secret based on it's structure
 	var authConfig []registry.AuthConfig
@@ -267,12 +282,22 @@ func ReadSecret(secret interface{}) ([]registry.AuthConfig, error) {
 		if sec.Auths == nil {
 			return authConfig, fmt.Errorf("cant find auths")
 		}
-		for serverAddress, auth := range *sec.Auths {
-			updateSecret(&auth, serverAddress)
-			authConfig = append(authConfig, auth)
-		}
-		return authConfig, nil
+		return readDockerConfig(*sec.Auths), nil
+	}
+	if sec, ok := secret.(DockerConfig); ok {
+		return readDockerConfig(sec), nil
 	}
 
 	return authConfig, fmt.Errorf("cant find secret")
+}
+
+// readDockerConfig returns one AuthConfig per registry in auths, with the
+// server address and any missing credentials filled in by updateSecret.
+func readDockerConfig(auths DockerConfig) []registry.AuthConfig {
+	var authConfig []registry.AuthConfig
+	for serverAddress, auth := range auths {
+		updateSecret(&auth, serverAddress)
+		authConfig = append(authConfig, auth)
+	}
+	return authConfig
 }
