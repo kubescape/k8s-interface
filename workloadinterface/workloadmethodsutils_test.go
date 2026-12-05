@@ -59,6 +59,21 @@ func TestGetReplicasetNameFromPod(t *testing.T) {
 			wantErr:         nil,
 		},
 		{
+			// the generated suffix starts with the hash
+			podName:         "web-678-6789b",
+			podTemplateHash: "678",
+			want:            "web-678",
+			wantErr:         nil,
+		},
+		{
+			// a 57-character replicaset name gives a 63-character pod name, here
+			// with a generated suffix that starts with the hash
+			podName:         strings.Repeat("a", 53) + "-678" + "-678bc",
+			podTemplateHash: "678",
+			want:            strings.Repeat("a", 53) + "-678",
+			wantErr:         nil,
+		},
+		{
 			// the hash does not follow a "-"
 			podName:         "web7d4f8c9b6-x2k4l",
 			podTemplateHash: "7d4f8c9b6",
@@ -78,6 +93,13 @@ func TestGetReplicasetNameFromPod(t *testing.T) {
 			podName:         strings.Repeat("a", 48) + "-7d4f8c9b6" + "x2k4l",
 			podTemplateHash: "7d4f8c9b6",
 			want:            strings.Repeat("a", 48) + "-7d4f8c9b6",
+			wantErr:         nil,
+		},
+		{
+			// the same truncation, with a deployment name that contains the hash
+			podName:         "cache-7d4f8c9b6-" + strings.Repeat("a", 32) + "-7d4f8c9b6" + "x2k4l",
+			podTemplateHash: "7d4f8c9b6",
+			want:            "cache-7d4f8c9b6-" + strings.Repeat("a", 32) + "-7d4f8c9b6",
 			wantErr:         nil,
 		},
 		{
