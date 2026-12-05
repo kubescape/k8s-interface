@@ -2,6 +2,7 @@ package workloadinterface
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 )
 
@@ -35,6 +36,78 @@ func TestGetReplicasetNameFromPod(t *testing.T) {
 			podTemplateHash: "123",
 			want:            "",
 			wantErr:         fmt.Errorf("failed to get replicaset name from pod name: pod-name"),
+		},
+		{
+			// the name starts with the hash, so no deployment name precedes it
+			podName:         "web-0",
+			podTemplateHash: "web",
+			want:            "",
+			wantErr:         fmt.Errorf("failed to get replicaset name from pod name: web-0"),
+		},
+		{
+			// the deployment is named like the hash
+			podName:         "7d4f8c9b6-7d4f8c9b6-x2k4l",
+			podTemplateHash: "7d4f8c9b6",
+			want:            "7d4f8c9b6-7d4f8c9b6",
+			wantErr:         nil,
+		},
+		{
+			// the deployment name contains the hash too
+			podName:         "cache-7d4f8c9b6-api-7d4f8c9b6-x2k4l",
+			podTemplateHash: "7d4f8c9b6",
+			want:            "cache-7d4f8c9b6-api-7d4f8c9b6",
+			wantErr:         nil,
+		},
+		{
+			// the generated suffix starts with the hash
+			podName:         "web-678-6789b",
+			podTemplateHash: "678",
+			want:            "web-678",
+			wantErr:         nil,
+		},
+		{
+			// a 57-character replicaset name gives a 63-character pod name, here
+			// with a generated suffix that starts with the hash
+			podName:         strings.Repeat("a", 53) + "-678" + "-678bc",
+			podTemplateHash: "678",
+			want:            strings.Repeat("a", 53) + "-678",
+			wantErr:         nil,
+		},
+		{
+			// the hash does not follow a "-"
+			podName:         "web7d4f8c9b6-x2k4l",
+			podTemplateHash: "7d4f8c9b6",
+			want:            "",
+			wantErr:         fmt.Errorf("failed to get replicaset name from pod name: web7d4f8c9b6-x2k4l"),
+		},
+		{
+			// the pod has the replicaset name, without a suffix
+			podName:         "web-7d4f8c9b6",
+			podTemplateHash: "7d4f8c9b6",
+			want:            "",
+			wantErr:         fmt.Errorf("failed to get replicaset name from pod name: web-7d4f8c9b6"),
+		},
+		{
+			// generateName truncates the base name to 58 characters, so the "-"
+			// after a 58-character replicaset name is cut
+			podName:         strings.Repeat("a", 48) + "-7d4f8c9b6" + "x2k4l",
+			podTemplateHash: "7d4f8c9b6",
+			want:            strings.Repeat("a", 48) + "-7d4f8c9b6",
+			wantErr:         nil,
+		},
+		{
+			// the same truncation, with a deployment name that contains the hash
+			podName:         "cache-7d4f8c9b6-" + strings.Repeat("a", 32) + "-7d4f8c9b6" + "x2k4l",
+			podTemplateHash: "7d4f8c9b6",
+			want:            "cache-7d4f8c9b6-" + strings.Repeat("a", 32) + "-7d4f8c9b6",
+			wantErr:         nil,
+		},
+		{
+			// no hash to look for
+			podName:         "web-7d4f8c9b6-x2k4l",
+			podTemplateHash: "",
+			want:            "",
+			wantErr:         fmt.Errorf("failed to get replicaset name from pod name: web-7d4f8c9b6-x2k4l"),
 		},
 	}
 

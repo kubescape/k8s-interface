@@ -7,6 +7,7 @@ import (
 	_ "embed"
 
 	"github.com/stretchr/testify/assert"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
 var (
@@ -735,4 +736,30 @@ func TestSettersWithNonMapNode(t *testing.T) {
 
 func TestIsTypeListWorkloadsWithNonStringKind(t *testing.T) {
 	assert.False(t, IsTypeListWorkloads(map[string]interface{}{"kind": 123}))
+}
+
+// TestGetOwnerReferencesFromPodTemplateHash covers a Pod without
+// ownerReferences, whose ReplicaSet is derived from its pod-template-hash label.
+func TestGetOwnerReferencesFromPodTemplateHash(t *testing.T) {
+	pod := func(name, podTemplateHash string) *Workload {
+		return NewWorkloadObj(map[string]interface{}{
+			"apiVersion": "v1",
+			"kind":       "Pod",
+			"metadata": map[string]interface{}{
+				"name":   name,
+				"labels": map[string]interface{}{"pod-template-hash": podTemplateHash},
+			},
+		})
+	}
+
+	ownerReferences, err := pod("nginx-7d4f8c9b6-x2k4l", "7d4f8c9b6").GetOwnerReferences()
+	assert.NoError(t, err)
+	assert.Equal(t, []metav1.OwnerReference{{APIVersion: "apps/v1", Kind: "ReplicaSet", Name: "nginx-7d4f8c9b6"}}, ownerReferences)
+
+	// a name that starts with the label value used to panic
+	assert.NotPanics(t, func() {
+		ownerReferences, err = pod("web-0", "web").GetOwnerReferences()
+	})
+	assert.NoError(t, err)
+	assert.Empty(t, ownerReferences)
 }

@@ -32,23 +32,40 @@ func InspectWorkload(workload interface{}, scopes ...string) (val interface{}, k
 	return InspectMap(workload, scopes...)
 }
 
+// The API server cuts a generateName prefix to maxGeneratedNameLength
+// characters, then appends a random suffix of generatedSuffixLength characters
+// (see k8s.io/apiserver/pkg/storage/names).
+const (
+	maxGeneratedNameLength = 58
+	generatedSuffixLength  = 5
+)
+
 func getReplicasetNameFromPod(podName, podTemplateHash string) (string, error) {
 	// Example pod name: pod-name-123-456
 	// Example podTemplateHash: 123
 	// Return value: pod-name-123
 
-	// Extract the pod base name without the template hash.
-	i := strings.Index(podName, podTemplateHash)
-	if i == -1 || len(podName) <= i-1 {
-		return "", fmt.Errorf("failed to get replicaset name from pod name: %s", podName)
-	}
-	basePodName := podName[:i-1]
+	// The replicaset is named <deployment>-<podTemplateHash>, and its pods get
+	// the generateName "<replicaset>-". So the hash follows a "-" with a
+	// non-empty name before it, and ends where the generated suffix starts.
+	if podTemplateHash != "" {
+		hashSuffix := "-" + podTemplateHash
 
-	// Construct the replicaset name by appending the template hash.
-	replicasetName := fmt.Sprintf("%s-%s", basePodName, podTemplateHash)
+		// A 58-character replicaset name loses the "-" before the generated
+		// suffix to the truncation, so the hash ends where the name was cut.
+		if len(podName) == maxGeneratedNameLength+generatedSuffixLength {
+			replicasetName := podName[:maxGeneratedNameLength]
+			if len(replicasetName) > len(hashSuffix) && strings.HasSuffix(replicasetName, hashSuffix) {
+				return replicasetName, nil
+			}
+		}
 
-	if replicasetName == "" || replicasetName == podName {
-		return "", fmt.Errorf("failed to get replicaset name from pod name: %s", podName)
+		// Otherwise the "-" before the generated suffix follows the hash. That
+		// suffix has no "-", but the deployment name can contain the hash too,
+		// so take the last match.
+		if i := strings.LastIndex(podName, hashSuffix+"-"); i > 0 {
+			return podName[:i+len(hashSuffix)], nil
+		}
 	}
-	return replicasetName, nil
+	return "", fmt.Errorf("failed to get replicaset name from pod name: %s", podName)
 }
