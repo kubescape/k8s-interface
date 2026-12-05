@@ -2,10 +2,12 @@ package cloudsupport
 
 import (
 	"encoding/base64"
+	"fmt"
 	"testing"
 
 	"github.com/moby/moby/api/types/registry"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 )
 
@@ -46,6 +48,16 @@ func TestParseSecret(t *testing.T) {
 			},
 			want: []registry.AuthConfig{
 				{Username: "user", Password: "pass", Auth: enc("user:pass"), ServerAddress: "https://index.docker.io/v1/"},
+			},
+		},
+		{
+			name: "dockercfg with colons in auth-only password",
+			secret: &corev1.Secret{
+				Type: corev1.SecretTypeDockercfg,
+				Data: map[string][]byte{corev1.DockerConfigKey: []byte(`{"registry.example.com":{"auth":"` + enc("reader:part:two") + `"}}`)},
+			},
+			want: []registry.AuthConfig{
+				{Username: "reader", Password: "part:two", Auth: enc("reader:part:two"), ServerAddress: "registry.example.com"},
 			},
 		},
 		{
@@ -126,4 +138,25 @@ func TestGetSecretContent_Dockercfg(t *testing.T) {
 	content, err := GetSecretContent(secret)
 	assert.NoError(t, err)
 	assert.Equal(t, DockerConfig{"registry.example.com": {Username: "user", Password: "pass"}}, content)
+}
+
+func TestParseDockerConfigJSONAuth(t *testing.T) {
+	for _, password := range []string{"password", "part:two", ":leading:and:trailing:"} {
+		t.Run(password, func(t *testing.T) {
+			auth := base64.StdEncoding.EncodeToString([]byte("reader:" + password))
+			secret := &corev1.Secret{
+				Type: corev1.SecretTypeDockerConfigJson,
+				Data: map[string][]byte{
+					corev1.DockerConfigJsonKey: []byte(fmt.Sprintf(`{"auths":{"registry.example":{"auth":%q}}}`, auth)),
+				},
+			}
+			configs, err := ParseSecret(secret)
+			require.NoError(t, err)
+			require.Len(t, configs, 1)
+			require.Equal(t, "reader", configs[0].Username)
+			require.Equal(t, password, configs[0].Password)
+			require.Equal(t, auth, configs[0].Auth)
+			require.Equal(t, "registry.example", configs[0].ServerAddress)
+		})
+	}
 }
