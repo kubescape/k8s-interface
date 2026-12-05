@@ -37,17 +37,18 @@ func getReplicasetNameFromPod(podName, podTemplateHash string) (string, error) {
 	// Example podTemplateHash: 123
 	// Return value: pod-name-123
 
-	// Extract the pod base name without the template hash.
-	i := strings.Index(podName, podTemplateHash)
-	if i == -1 || len(podName) <= i-1 {
+	// The replicaset is named <deployment>-<podTemplateHash>, so the hash must
+	// follow a "-" with a non-empty name before it. Take the last match, since
+	// the deployment name can contain the hash too.
+	i := strings.LastIndex(podName, "-"+podTemplateHash)
+	if podTemplateHash == "" || i < 1 {
 		return "", fmt.Errorf("failed to get replicaset name from pod name: %s", podName)
 	}
-	basePodName := podName[:i-1]
 
-	// Construct the replicaset name by appending the template hash.
-	replicasetName := fmt.Sprintf("%s-%s", basePodName, podTemplateHash)
+	// Keep the pod name up to the end of the template hash.
+	replicasetName := podName[:i+1+len(podTemplateHash)]
 
-	if replicasetName == "" || replicasetName == podName {
+	if replicasetName == podName {
 		return "", fmt.Errorf("failed to get replicaset name from pod name: %s", podName)
 	}
 	return replicasetName, nil
