@@ -282,20 +282,31 @@ func ReadSecret(secret interface{}) ([]registry.AuthConfig, error) {
 		if sec.Auths == nil {
 			return authConfig, fmt.Errorf("cant find auths")
 		}
-		return readDockerConfig(*sec.Auths), nil
+		for serverAddress, auth := range *sec.Auths {
+			updateSecret(&auth, serverAddress)
+			authConfig = append(authConfig, auth)
+		}
+		return authConfig, nil
 	}
 	if sec, ok := secret.(DockerConfig); ok {
-		return readDockerConfig(sec), nil
+		return readDockercfg(sec), nil
 	}
 
 	return authConfig, fmt.Errorf("cant find secret")
 }
 
-// readDockerConfig returns one AuthConfig per registry in auths, with the
-// server address and any missing credentials filled in by updateSecret.
-func readDockerConfig(auths DockerConfig) []registry.AuthConfig {
+// readDockercfg returns one AuthConfig per registry in a kubernetes.io/dockercfg
+// secret, with any missing credentials filled in by updateSecret. As in the
+// kubelet, the registry key is the only scope of an entry and always becomes its
+// server address. Entries with a blank key are skipped, because consumers treat
+// an empty server address as valid for every registry.
+func readDockercfg(cfg DockerConfig) []registry.AuthConfig {
 	var authConfig []registry.AuthConfig
-	for serverAddress, auth := range auths {
+	for serverAddress, auth := range cfg {
+		if strings.TrimSpace(serverAddress) == "" {
+			continue
+		}
+		auth.ServerAddress = serverAddress
 		updateSecret(&auth, serverAddress)
 		authConfig = append(authConfig, auth)
 	}

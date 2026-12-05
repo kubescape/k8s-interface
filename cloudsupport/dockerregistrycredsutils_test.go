@@ -60,6 +60,26 @@ func TestParseSecret(t *testing.T) {
 			},
 		},
 		{
+			name: "dockercfg scoped by the registry key",
+			secret: &corev1.Secret{
+				Type: corev1.SecretTypeDockercfg,
+				Data: map[string][]byte{corev1.DockerConfigKey: []byte(`{"registry.example.com":{"username":"user","password":"pass","serveraddress":"other.example.com"}}`)},
+			},
+			want: []registry.AuthConfig{
+				{Username: "user", Password: "pass", Auth: enc("user:pass"), ServerAddress: "registry.example.com"},
+			},
+		},
+		{
+			name: "dockercfg without a registry key",
+			secret: &corev1.Secret{
+				Type: corev1.SecretTypeDockercfg,
+				Data: map[string][]byte{corev1.DockerConfigKey: []byte(`{"":{"username":"a","password":"1","serveraddress":"other.example.com"}," ":{"username":"b","password":"2"},"registry.example.com":{"username":"c","password":"3"}}`)},
+			},
+			want: []registry.AuthConfig{
+				{Username: "c", Password: "3", Auth: enc("c:3"), ServerAddress: "registry.example.com"},
+			},
+		},
+		{
 			name: "dockercfg without registries",
 			secret: &corev1.Secret{
 				Type: corev1.SecretTypeDockercfg,
