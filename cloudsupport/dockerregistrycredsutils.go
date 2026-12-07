@@ -7,10 +7,10 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/moby/moby/api/types/registry"
 	"github.com/kubescape/go-logger"
 	"github.com/kubescape/go-logger/helpers"
 	"github.com/kubescape/k8s-interface/k8sinterface"
+	"github.com/moby/moby/api/types/registry"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
@@ -179,10 +179,9 @@ func updateSecret(authConfig *registry.AuthConfig, serverAddress string) {
 			return
 		}
 
-		splittedAuth := strings.Split(string(decodedAuth), ":")
-		if len(splittedAuth) == 2 {
-			authConfig.Username = splittedAuth[0]
-			authConfig.Password = splittedAuth[1]
+		if username, password, ok := strings.Cut(string(decodedAuth), ":"); ok {
+			authConfig.Username = username
+			authConfig.Password = password
 		}
 	}
 	if authConfig.Auth == "" {
