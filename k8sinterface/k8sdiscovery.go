@@ -439,10 +439,15 @@ func ignoreGroups() []string {
 	return []string{"metrics.k8s.io"}
 }
 
-// IsTypeWorkload returns whether the given Kubernetes object is a workload.
-// Supported workloads include standard Kubernetes workload controllers (Pod, Deployment,
-// DaemonSet, StatefulSet, ReplicaSet, Job, CronJob, ReplicationController) and custom
-// resources that embed a pod template spec or container spec.
+// IsTypeWorkload returns whether the given map represents a valid Kubernetes
+// resource object (any object with a non-empty apiVersion and kind that resolves
+// to a single group/version/resource triplet, including Secrets, ConfigMaps,
+// RBAC objects, Kustomizations, and CRDs).
+//
+// NOTE: Despite its historical name, downstream callers (kubescape,
+// opa-utils/objectsenvelopes, opa-utils/score) rely on IsTypeWorkload to
+// identify any Kubernetes resource object rather than only pod-running
+// workload controllers. Do not narrow this check to workload controllers.
 func IsTypeWorkload(object map[string]interface{}) bool {
 	if object == nil {
 		return false
@@ -460,68 +465,9 @@ func IsTypeWorkload(object map[string]interface{}) bool {
 	if !k || !k2 || s == "" || s2 == "" {
 		return false
 	}
-	group, _ := SplitApiVersion(s)
+	group, version := SplitApiVersion(s)
 
-	if isStandardWorkload(group, s2) {
-		return true
-	}
-
-	return hasPodOrContainerSpec(object)
-}
-
-func isStandardWorkload(group, kind string) bool {
-	switch strings.ToLower(kind) {
-	case "pod", "pods", "replicationcontroller", "replicationcontrollers":
-		return group == "" || group == "core"
-	case "deployment", "deployments", "daemonset", "daemonsets", "statefulset", "statefulsets", "replicaset", "replicasets":
-		return group == "apps" || group == "extensions" || group == ""
-	case "job", "jobs", "cronjob", "cronjobs":
-		return group == "batch" || group == ""
-	default:
-		return false
-	}
-}
-
-func hasPodOrContainerSpec(object map[string]interface{}) bool {
-	spec, ok := object["spec"].(map[string]interface{})
-	if !ok {
-		return false
-	}
-
-	if _, ok := spec["containers"].([]interface{}); ok {
-		return true
-	}
-	if _, ok := spec["initContainers"].([]interface{}); ok {
-		return true
-	}
-
-	if tmpl, ok := spec["template"].(map[string]interface{}); ok {
-		if tmplSpec, ok := tmpl["spec"].(map[string]interface{}); ok {
-			if _, ok := tmplSpec["containers"].([]interface{}); ok {
-				return true
-			}
-			if _, ok := tmplSpec["initContainers"].([]interface{}); ok {
-				return true
-			}
-		}
-	}
-
-	if jobTmpl, ok := spec["jobTemplate"].(map[string]interface{}); ok {
-		if jobSpec, ok := jobTmpl["spec"].(map[string]interface{}); ok {
-			if tmpl, ok := jobSpec["template"].(map[string]interface{}); ok {
-				if tmplSpec, ok := tmpl["spec"].(map[string]interface{}); ok {
-					if _, ok := tmplSpec["containers"].([]interface{}); ok {
-						return true
-					}
-					if _, ok := tmplSpec["initContainers"].([]interface{}); ok {
-						return true
-					}
-				}
-			}
-		}
-	}
-
-	return false
+	return len(getResourceTriplets(group, version, s2)) == 1
 }
 
 func GetK8SServerGitVersion() (string, error) {
