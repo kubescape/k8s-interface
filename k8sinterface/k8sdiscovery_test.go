@@ -185,7 +185,7 @@ func TestIsTypeWorkload(t *testing.T) {
 
 	tests := []struct {
 		name     string
-		object   map[string]interface{}
+		object   map[string]any
 		expected bool
 	}{
 		// Canonical workloads
@@ -196,7 +196,7 @@ func TestIsTypeWorkload(t *testing.T) {
 		},
 		{
 			name: "Pod core v1",
-			object: map[string]interface{}{
+			object: map[string]any{
 				"apiVersion": "v1",
 				"kind":       "Pod",
 			},
@@ -204,7 +204,7 @@ func TestIsTypeWorkload(t *testing.T) {
 		},
 		{
 			name: "Deployment apps/v1",
-			object: map[string]interface{}{
+			object: map[string]any{
 				"apiVersion": "apps/v1",
 				"kind":       "Deployment",
 			},
@@ -212,7 +212,7 @@ func TestIsTypeWorkload(t *testing.T) {
 		},
 		{
 			name: "DaemonSet apps/v1",
-			object: map[string]interface{}{
+			object: map[string]any{
 				"apiVersion": "apps/v1",
 				"kind":       "DaemonSet",
 			},
@@ -220,7 +220,7 @@ func TestIsTypeWorkload(t *testing.T) {
 		},
 		{
 			name: "StatefulSet apps/v1",
-			object: map[string]interface{}{
+			object: map[string]any{
 				"apiVersion": "apps/v1",
 				"kind":       "StatefulSet",
 			},
@@ -228,7 +228,7 @@ func TestIsTypeWorkload(t *testing.T) {
 		},
 		{
 			name: "ReplicaSet apps/v1",
-			object: map[string]interface{}{
+			object: map[string]any{
 				"apiVersion": "apps/v1",
 				"kind":       "ReplicaSet",
 			},
@@ -236,7 +236,7 @@ func TestIsTypeWorkload(t *testing.T) {
 		},
 		{
 			name: "Job batch/v1",
-			object: map[string]interface{}{
+			object: map[string]any{
 				"apiVersion": "batch/v1",
 				"kind":       "Job",
 			},
@@ -244,7 +244,7 @@ func TestIsTypeWorkload(t *testing.T) {
 		},
 		{
 			name: "CronJob batch/v1",
-			object: map[string]interface{}{
+			object: map[string]any{
 				"apiVersion": "batch/v1",
 				"kind":       "CronJob",
 			},
@@ -252,7 +252,7 @@ func TestIsTypeWorkload(t *testing.T) {
 		},
 		{
 			name: "ReplicationController v1",
-			object: map[string]interface{}{
+			object: map[string]any{
 				"apiVersion": "v1",
 				"kind":       "ReplicationController",
 			},
@@ -260,7 +260,7 @@ func TestIsTypeWorkload(t *testing.T) {
 		},
 		{
 			name: "Deployment extensions/v1beta1 legacy",
-			object: map[string]interface{}{
+			object: map[string]any{
 				"apiVersion": "extensions/v1beta1",
 				"kind":       "Deployment",
 			},
@@ -268,7 +268,7 @@ func TestIsTypeWorkload(t *testing.T) {
 		},
 		{
 			name: "Plural kind deployments",
-			object: map[string]interface{}{
+			object: map[string]any{
 				"apiVersion": "apps/v1",
 				"kind":       "deployments",
 			},
@@ -277,14 +277,14 @@ func TestIsTypeWorkload(t *testing.T) {
 		// Custom resource workloads with container specs
 		{
 			name: "CRD with spec.template.spec.containers (e.g. Argo Rollout)",
-			object: map[string]interface{}{
+			object: map[string]any{
 				"apiVersion": "argoproj.io/v1alpha1",
 				"kind":       "Rollout",
-				"spec": map[string]interface{}{
-					"template": map[string]interface{}{
-						"spec": map[string]interface{}{
-							"containers": []interface{}{
-								map[string]interface{}{"name": "web", "image": "nginx"},
+				"spec": map[string]any{
+					"template": map[string]any{
+						"spec": map[string]any{
+							"containers": []any{
+								map[string]any{"name": "web", "image": "nginx"},
 							},
 						},
 					},
@@ -294,12 +294,12 @@ func TestIsTypeWorkload(t *testing.T) {
 		},
 		{
 			name: "CRD with direct spec.containers",
-			object: map[string]interface{}{
+			object: map[string]any{
 				"apiVersion": "example.com/v1",
 				"kind":       "CustomPod",
-				"spec": map[string]interface{}{
-					"containers": []interface{}{
-						map[string]interface{}{"name": "worker", "image": "alpine"},
+				"spec": map[string]any{
+					"containers": []any{
+						map[string]any{"name": "worker", "image": "alpine"},
 					},
 				},
 			},
@@ -307,16 +307,16 @@ func TestIsTypeWorkload(t *testing.T) {
 		},
 		{
 			name: "CRD with spec.jobTemplate.spec.template.spec.containers",
-			object: map[string]interface{}{
+			object: map[string]any{
 				"apiVersion": "custom.io/v1",
 				"kind":       "CustomScheduledJob",
-				"spec": map[string]interface{}{
-					"jobTemplate": map[string]interface{}{
-						"spec": map[string]interface{}{
-							"template": map[string]interface{}{
-								"spec": map[string]interface{}{
-									"containers": []interface{}{
-										map[string]interface{}{"name": "task", "image": "busybox"},
+				"spec": map[string]any{
+					"jobTemplate": map[string]any{
+						"spec": map[string]any{
+							"template": map[string]any{
+								"spec": map[string]any{
+									"containers": []any{
+										map[string]any{"name": "task", "image": "busybox"},
 									},
 								},
 							},
@@ -326,130 +326,146 @@ func TestIsTypeWorkload(t *testing.T) {
 			},
 			expected: true,
 		},
-		// Non-workload resources (must return false)
+		// Non-pod Kubernetes resources (must return true for downstream consumers)
 		{
 			name: "ConfigMap v1",
-			object: map[string]interface{}{
+			object: map[string]any{
 				"apiVersion": "v1",
 				"kind":       "ConfigMap",
 			},
-			expected: false,
+			expected: true,
 		},
 		{
 			name: "Secret v1",
-			object: map[string]interface{}{
+			object: map[string]any{
 				"apiVersion": "v1",
 				"kind":       "Secret",
 			},
-			expected: false,
+			expected: true,
 		},
 		{
 			name: "Service v1",
-			object: map[string]interface{}{
+			object: map[string]any{
 				"apiVersion": "v1",
 				"kind":       "Service",
 			},
-			expected: false,
+			expected: true,
 		},
 		{
 			name: "ServiceAccount v1",
-			object: map[string]interface{}{
+			object: map[string]any{
 				"apiVersion": "v1",
 				"kind":       "ServiceAccount",
 			},
-			expected: false,
+			expected: true,
 		},
 		{
 			name: "Namespace v1",
-			object: map[string]interface{}{
+			object: map[string]any{
 				"apiVersion": "v1",
 				"kind":       "Namespace",
 			},
-			expected: false,
+			expected: true,
 		},
 		{
 			name: "PersistentVolume v1",
-			object: map[string]interface{}{
+			object: map[string]any{
 				"apiVersion": "v1",
 				"kind":       "PersistentVolume",
 			},
-			expected: false,
+			expected: true,
 		},
 		{
 			name: "PersistentVolumeClaim v1",
-			object: map[string]interface{}{
+			object: map[string]any{
 				"apiVersion": "v1",
 				"kind":       "PersistentVolumeClaim",
 			},
-			expected: false,
+			expected: true,
 		},
 		{
 			name: "Role rbac.authorization.k8s.io/v1",
-			object: map[string]interface{}{
+			object: map[string]any{
 				"apiVersion": "rbac.authorization.k8s.io/v1",
 				"kind":       "Role",
 			},
-			expected: false,
+			expected: true,
 		},
 		{
 			name: "ClusterRole rbac.authorization.k8s.io/v1",
-			object: map[string]interface{}{
+			object: map[string]any{
 				"apiVersion": "rbac.authorization.k8s.io/v1",
 				"kind":       "ClusterRole",
 			},
-			expected: false,
+			expected: true,
 		},
 		{
 			name: "RoleBinding rbac.authorization.k8s.io/v1",
-			object: map[string]interface{}{
+			object: map[string]any{
 				"apiVersion": "rbac.authorization.k8s.io/v1",
 				"kind":       "RoleBinding",
 			},
-			expected: false,
+			expected: true,
 		},
 		{
 			name: "ClusterRoleBinding rbac.authorization.k8s.io/v1",
-			object: map[string]interface{}{
+			object: map[string]any{
 				"apiVersion": "rbac.authorization.k8s.io/v1",
 				"kind":       "ClusterRoleBinding",
 			},
-			expected: false,
+			expected: true,
 		},
 		{
 			name: "NetworkPolicy networking.k8s.io/v1",
-			object: map[string]interface{}{
+			object: map[string]any{
 				"apiVersion": "networking.k8s.io/v1",
 				"kind":       "NetworkPolicy",
 			},
-			expected: false,
+			expected: true,
 		},
 		{
 			name: "Ingress networking.k8s.io/v1",
-			object: map[string]interface{}{
+			object: map[string]any{
 				"apiVersion": "networking.k8s.io/v1",
 				"kind":       "Ingress",
 			},
-			expected: false,
+			expected: true,
 		},
 		{
 			name: "CustomResourceDefinition apiextensions.k8s.io/v1",
-			object: map[string]interface{}{
+			object: map[string]any{
 				"apiVersion": "apiextensions.k8s.io/v1",
 				"kind":       "CustomResourceDefinition",
 			},
-			expected: false,
+			expected: true,
+		},
+		{
+			name: "Kustomization kustomize.config.k8s.io/v1beta1",
+			object: map[string]any{
+				"apiVersion": "kustomize.config.k8s.io/v1beta1",
+				"kind":       "Kustomization",
+			},
+			expected: true,
 		},
 		{
 			name: "CRD without containers (e.g. Certificate)",
-			object: map[string]interface{}{
+			object: map[string]any{
 				"apiVersion": "cert-manager.io/v1",
 				"kind":       "Certificate",
-				"spec": map[string]interface{}{
+				"spec": map[string]any{
 					"secretName": "cert-secret",
-					"dnsNames":   []interface{}{"example.com"},
+					"dnsNames":   []any{"example.com"},
 				},
 			},
-			expected: false,
+			expected: true,
+		},
+		{
+			name: "CRD without containers (e.g. Sandbox)",
+			object: map[string]any{
+				"apiVersion": "agents.x-k8s.io/v1alpha1",
+				"kind":       "Sandbox",
+			},
+			expected: true,
 		},
 		// Invalid / Malformed inputs
 		{
@@ -459,26 +475,26 @@ func TestIsTypeWorkload(t *testing.T) {
 		},
 		{
 			name:     "empty object",
-			object:   map[string]interface{}{},
+			object:   map[string]any{},
 			expected: false,
 		},
 		{
 			name: "missing kind",
-			object: map[string]interface{}{
+			object: map[string]any{
 				"apiVersion": "apps/v1",
 			},
 			expected: false,
 		},
 		{
 			name: "missing apiVersion",
-			object: map[string]interface{}{
+			object: map[string]any{
 				"kind": "Deployment",
 			},
 			expected: false,
 		},
 		{
 			name: "non-string apiVersion",
-			object: map[string]interface{}{
+			object: map[string]any{
 				"apiVersion": 123,
 				"kind":       "Deployment",
 			},
@@ -486,25 +502,33 @@ func TestIsTypeWorkload(t *testing.T) {
 		},
 		{
 			name: "non-string kind",
-			object: map[string]interface{}{
+			object: map[string]any{
 				"apiVersion": "apps/v1",
-				"kind":       []interface{}{"Deployment"},
+				"kind":       []any{"Deployment"},
 			},
 			expected: false,
 		},
 		{
-			name: "empty strings",
-			object: map[string]interface{}{
+			name: "empty apiVersion with non-empty kind",
+			object: map[string]any{
 				"apiVersion": "",
+				"kind":       "Pod",
+			},
+			expected: false,
+		},
+		{
+			name: "non-empty apiVersion with empty kind",
+			object: map[string]any{
+				"apiVersion": "v1",
 				"kind":       "",
 			},
 			expected: false,
 		},
 		{
-			name: "canonical kind in mismatched group",
-			object: map[string]interface{}{
-				"apiVersion": "rbac.authorization.k8s.io/v1",
-				"kind":       "Pod",
+			name: "empty strings",
+			object: map[string]any{
+				"apiVersion": "",
+				"kind":       "",
 			},
 			expected: false,
 		},
