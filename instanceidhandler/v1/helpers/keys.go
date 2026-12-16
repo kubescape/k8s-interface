@@ -5,7 +5,7 @@ import (
 	"regexp"
 	"strconv"
 
-	"github.com/kubescape/k8s-interface/k8sinterface"
+	"github.com/kubescape/k8s-interface/k8sinterface/resourcemapping"
 )
 
 type InstanceType string
@@ -118,7 +118,7 @@ func IgnoreOwnerReference(ownerKind string) bool {
 	if ownerKind == "Node" {
 		return true
 	}
-	if _, e := k8sinterface.GetGroupVersionResource(ownerKind); e != nil {
+	if _, e := resourcemapping.GetGroupVersionResource(ownerKind); e != nil {
 		return true
 	}
 	return false
