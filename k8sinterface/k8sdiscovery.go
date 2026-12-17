@@ -27,10 +27,12 @@ var ResourceClusterScope = []string{}
 
 func init() {
 	// Keep the deprecated ResourceClusterScope in step with every snapshot the
-	// resourcemapping package swaps in, including its lazy fallback.
-	scopehook.OnSnapshot = func(clusterScope []string) {
+	// resourcemapping package swaps in, including its lazy fallback. Register
+	// also copies a snapshot loaded before this package was initialized (by a
+	// lookup run from another package's variable initializer).
+	scopehook.Register(func(clusterScope []string) {
 		ResourceClusterScope = clusterScope
-	}
+	})
 }
 
 // GetSingleResourceFromGroupMapping returns the first known group/version for the resource.

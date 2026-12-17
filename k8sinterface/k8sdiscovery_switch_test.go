@@ -102,5 +102,8 @@ func TestInitializeMapResources_NilClientStillFallsBackToMock(t *testing.T) {
 
 	InitializeMapResources(nil)
 
+	// Check ResourceClusterScope first: unlike the lookups below, reading it
+	// cannot trigger the lazy fallback itself.
+	assert.Contains(t, ResourceClusterScope, "/v1/nodes", "InitializeMapResources(nil) must load the mock fallback")
 	assert.True(t, hasResource("pods"), "the mock fallback should still populate discovery")
 }

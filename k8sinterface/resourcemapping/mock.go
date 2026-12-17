@@ -17,14 +17,31 @@ func InitializeMock() {
 
 // InitializeMockIfEmpty loads the built-in resource list only when nothing has
 // been loaded yet. This is the fallback used when no discovery client is available.
+//
+// "Loaded" means the resource mapping is non-empty: a snapshot with only
+// cluster-scoped resources has an empty namespaced scope and must not be
+// replaced. The check is repeated under the write lock, so a snapshot that
+// SetResources publishes concurrently is never overwritten by the fallback.
 func InitializeMockIfEmpty() {
 	resourcesInfoLock.RLock()
-	resNsScopeLen := len(resourceNamespacedScope)
+	loaded := len(resourceGroupMapping) != 0
 	resourcesInfoLock.RUnlock()
-	if resNsScopeLen != 0 {
+	if loaded {
 		return
 	}
-	InitializeMock()
+
+	rl, err := GetResourceListMock()
+	if err != nil {
+		return
+	}
+	snap := buildSnapshot(rl)
+
+	resourcesInfoLock.Lock()
+	defer resourcesInfoLock.Unlock()
+	if len(resourceGroupMapping) != 0 {
+		return
+	}
+	snap.publishLocked()
 }
 
 // GetResourceListMock returns a built-in resource list, as discovery would return

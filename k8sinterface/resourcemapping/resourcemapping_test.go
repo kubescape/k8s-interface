@@ -44,3 +44,23 @@ func TestGetGroupVersionResource(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, gvr)
 }
+
+// A snapshot with only cluster-scoped resources has an empty namespaced scope.
+// Reading that scope must not replace the snapshot with the fallback list.
+func TestClusterOnlySnapshotSurvivesNamespacedScopeRead(t *testing.T) {
+	SetResources([]*metav1.APIResourceList{
+		{GroupVersion: "example.io/v1", APIResources: []metav1.APIResource{{Name: "widgets", Namespaced: false, Verbs: metav1.Verbs{"list"}}}},
+	})
+	t.Cleanup(func() { SetResources(nil) })
+
+	_, err := GetGroupVersionResource("widgets")
+	require.NoError(t, err)
+
+	assert.Empty(t, GetResourceNamespacedScope())
+
+	gvr, err := GetGroupVersionResource("widgets")
+	require.NoError(t, err, "widgets must stay discoverable after reading the namespaced scope")
+	assert.Equal(t, "example.io", gvr.Group)
+	_, err = GetGroupVersionResource("pods")
+	assert.Error(t, err, "the fallback list must not have been loaded")
+}

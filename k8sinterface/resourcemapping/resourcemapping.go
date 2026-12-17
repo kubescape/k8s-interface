@@ -121,6 +121,31 @@ func GetResourceNamespacedScope() []string {
 // describes exactly one cluster. Accumulating across calls would produce a
 // resource set that exists in neither cluster.
 func SetResources(resourceList []*metav1.APIResourceList) {
+	snap := buildSnapshot(resourceList)
+
+	// Swap the whole snapshot in one critical section so readers never observe a
+	// partially rebuilt state.
+	resourcesInfoLock.Lock()
+	defer resourcesInfoLock.Unlock()
+	snap.publishLocked()
+}
+
+// snapshot is one cluster's resource mapping, built outside the lock.
+type snapshot struct {
+	groupMapping    map[string][]string
+	namespacedScope []string
+	clusterScope    []string
+}
+
+// publishLocked makes s the current mapping. The caller holds resourcesInfoLock
+// for writing.
+func (s snapshot) publishLocked() {
+	resourceGroupMapping = s.groupMapping
+	resourceNamespacedScope = s.namespacedScope
+	scopehook.Publish(s.clusterScope)
+}
+
+func buildSnapshot(resourceList []*metav1.APIResourceList) snapshot {
 	newGroupMapping := map[string][]string{}
 	newNamespacedScope := []string{}
 	newClusterScope := []string{}
@@ -167,14 +192,10 @@ func SetResources(resourceList []*metav1.APIResourceList) {
 		}
 	}
 
-	// Swap the whole snapshot in one critical section so readers never observe a
-	// partially rebuilt state.
-	resourcesInfoLock.Lock()
-	defer resourcesInfoLock.Unlock()
-	resourceGroupMapping = newGroupMapping
-	resourceNamespacedScope = newNamespacedScope
-	if scopehook.OnSnapshot != nil {
-		scopehook.OnSnapshot(newClusterScope)
+	return snapshot{
+		groupMapping:    newGroupMapping,
+		namespacedScope: newNamespacedScope,
+		clusterScope:    newClusterScope,
 	}
 }
 
