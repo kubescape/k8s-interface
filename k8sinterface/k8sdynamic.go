@@ -22,7 +22,9 @@ import (
 	// _ "k8s.io/client-go/plugin/pkg/client/auth/openstack"
 )
 
-type IWorkload workloadinterface.IWorkload
+// IWorkload is an alias of workloadinterface.IWorkload, so the two names denote the
+// same type (including in slices, maps and method signatures).
+type IWorkload = workloadinterface.IWorkload
 
 func (k8sAPI *KubernetesApi) ListAllWorkload() ([]IWorkload, error) {
 	workloads := []IWorkload{}

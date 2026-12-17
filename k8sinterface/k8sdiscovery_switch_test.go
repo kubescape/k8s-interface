@@ -3,6 +3,7 @@ package k8sinterface
 import (
 	"testing"
 
+	"github.com/kubescape/k8s-interface/k8sinterface/resourcemapping"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -42,24 +43,17 @@ func clusterDiscovery(crdName string) *stubDiscovery {
 // starts from the same place.
 func resetDiscoveryState(t *testing.T) {
 	t.Helper()
-	resourcesInfoLock.Lock()
-	defer resourcesInfoLock.Unlock()
-	resourceGroupMapping = map[string][]string{}
-	resourceNamesapcedScope = []string{}
-	ResourceClusterScope = []string{}
+	// An empty resource list swaps in an empty snapshot.
+	setMapResources(nil)
 }
 
 func hasResource(name string) bool {
-	resourcesInfoLock.RLock()
-	defer resourcesInfoLock.RUnlock()
-	_, ok := resourceGroupMapping[name]
+	_, ok := resourcemapping.GetAllResourceGroupMappings()[name]
 	return ok
 }
 
 func namespacedScopeHas(triplet string) bool {
-	resourcesInfoLock.RLock()
-	defer resourcesInfoLock.RUnlock()
-	for _, r := range resourceNamesapcedScope {
+	for _, r := range resourcemapping.GetResourceNamespacedScope() {
 		if r == triplet {
 			return true
 		}
@@ -108,5 +102,8 @@ func TestInitializeMapResources_NilClientStillFallsBackToMock(t *testing.T) {
 
 	InitializeMapResources(nil)
 
+	// Check ResourceClusterScope first: unlike the lookups below, reading it
+	// cannot trigger the lazy fallback itself.
+	assert.Contains(t, ResourceClusterScope, "/v1/nodes", "InitializeMapResources(nil) must load the mock fallback")
 	assert.True(t, hasResource("pods"), "the mock fallback should still populate discovery")
 }
