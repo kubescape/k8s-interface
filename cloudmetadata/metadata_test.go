@@ -2,6 +2,11 @@ package cloudmetadata
 
 import (
 	"context"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"os"
+	"strings"
 	"testing"
 
 	"github.com/armosec/armoapi-go/armotypes"
@@ -221,4 +226,29 @@ func TestGetCloudMetadata_ProviderIDAndAccountLabel(t *testing.T) {
 			assert.Equal(t, want, got, "with the account label")
 		})
 	}
+}
+
+// TestNodeMetadataHasOneCopy checks that only setNodeMetadata reads the well-known
+// labels together with the last segment of the provider ID. Eleven providers used
+// to have a copy each.
+func TestNodeMetadataHasOneCopy(t *testing.T) {
+	src, err := os.ReadFile("metadata.go")
+	require.NoError(t, err)
+	file, err := parser.ParseFile(token.NewFileSet(), "metadata.go", src, parser.SkipObjectResolution)
+	require.NoError(t, err)
+
+	var found []string
+	for _, decl := range file.Decls {
+		fn, ok := decl.(*ast.FuncDecl)
+		if !ok {
+			continue
+		}
+		code := string(src[fn.Pos()-file.FileStart : fn.End()-file.FileStart])
+		if strings.Contains(code, `node.Labels["node.kubernetes.io/instance-type"]`) &&
+			strings.Contains(code, `node.Labels["topology.kubernetes.io/region"]`) &&
+			strings.Contains(code, "parts[len(parts)-1]") {
+			found = append(found, fn.Name.Name)
+		}
+	}
+	assert.Equal(t, []string{"setNodeMetadata"}, found, "use setNodeMetadata instead of another copy of it")
 }
