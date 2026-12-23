@@ -128,7 +128,7 @@ func IsValidSlug(s string) bool {
 func sanitizeImage(image string) string {
 	sanitized := imageToDNSSubdomainReplacer.Replace(image)
 
-	if len(image) >= maxImageNameLength {
+	if len(sanitized) > maxImageNameLength {
 		sanitized = sanitized[:maxImageNameLength]
 	}
 	return sanitized

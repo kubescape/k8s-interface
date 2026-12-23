@@ -1,6 +1,8 @@
 package names
 
 import (
+	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/kubescape/k8s-interface/workloadinterface"
@@ -114,6 +116,27 @@ func TestImageInfoToFriendlyName(t *testing.T) {
 
 			assert.Equal(t, tc.expected, got)
 			assert.ErrorIs(t, tc.wantErr, err)
+		})
+	}
+}
+
+func TestImageInfoToSlugLongNames(t *testing.T) {
+	const scheme = "docker-pullable://"
+	const imageHash = "f4e3b6489888647ce1834b601c6c06b9f8c03dee6e097e13ed3e28c01ea3ac8c"
+
+	// The sanitized name is two characters shorter than the image, as "://" becomes "-".
+	for length := maxImageNameLength - 1; length <= maxImageNameLength+3; length++ {
+		t.Run(fmt.Sprintf("%d characters", length), func(t *testing.T) {
+			name := strings.Repeat("a", length-len(scheme))
+			expected := "docker-pullable-" + name
+			if len(expected) > maxImageNameLength {
+				expected = expected[:maxImageNameLength]
+			}
+
+			got, err := ImageInfoToSlug(scheme+name, imageHash)
+
+			assert.NoError(t, err)
+			assert.Equal(t, expected+"-a3ac8c", got)
 		})
 	}
 }
