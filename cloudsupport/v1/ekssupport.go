@@ -218,23 +218,35 @@ func (EKSSupport *EKSSupport) GetEKSCfgMap(kapi *k8sinterface.KubernetesApi, nam
 }
 
 func (eksSupport *EKSSupport) GetDescribeRepositories(region string) (*ecr.DescribeRepositoriesOutput, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), eksRBACEnumerationTimeout)
-	defer cancel()
-
-	awsConfig, err := config.LoadDefaultConfig(ctx)
+	loadCtx, loadCancel := context.WithTimeout(context.Background(), eksRBACEnumerationTimeout)
+	awsConfig, err := config.LoadDefaultConfig(loadCtx)
+	loadCancel()
 	if err != nil {
 		return nil, fmt.Errorf("error: fail to load AWS SDK default %v", err)
 	}
 	awsConfig.Region = region
 	svc := ecr.NewFromConfig(awsConfig)
-	input := &ecr.DescribeRepositoriesInput{
+	paginator := ecr.NewDescribeRepositoriesPaginator(svc, &ecr.DescribeRepositoriesInput{
 		MaxResults: aws.Int32(100),
-	}
+	})
 
-	result, err := svc.DescribeRepositories(ctx, input)
-	if err != nil {
-		return nil, err
+	// The result is the first page with the repositories of all pages. The timeout is
+	// per page, so a large registry is not cut off.
+	var result *ecr.DescribeRepositoriesOutput
+	for paginator.HasMorePages() {
+		pageCtx, pageCancel := context.WithTimeout(context.Background(), eksRBACEnumerationTimeout)
+		page, err := paginator.NextPage(pageCtx)
+		pageCancel()
+		if err != nil {
+			return nil, err
+		}
+		if result == nil {
+			result = page
+			continue
+		}
+		result.Repositories = append(result.Repositories, page.Repositories...)
 	}
+	result.NextToken = nil
 	return result, nil
 }
 
@@ -293,15 +305,39 @@ func (eksSupport *EKSSupport) GetListEntitiesForPolicies(region string) (*ListEn
 		inp := &iam.ListEntitiesForPolicyInput{
 			PolicyArn: policy.Arn,
 		}
-		callCtx, callCancel := context.WithTimeout(parentCtx, eksCallTimeout)
-		entitiesForPolicy, err := svc.ListEntitiesForPolicy(callCtx, inp)
-		callCancel()
+		entitiesForPolicy, err := listEntitiesForPolicyWithPagination(parentCtx, svc, inp)
 		if err != nil {
 			return nil, err
 		}
 		allEntitiesForPolicies[*policy.Arn] = entitiesForPolicy
 	}
 	return &ListEntitiesForPolicies{EntitiesForPolicies: allEntitiesForPolicies}, nil
+}
+
+// listEntitiesForPolicyWithPagination returns the first page with the groups, users and
+// roles of all pages.
+func listEntitiesForPolicyWithPagination(parentCtx context.Context, svc *iam.Client, input *iam.ListEntitiesForPolicyInput) (*iam.ListEntitiesForPolicyOutput, error) {
+	paginator := iam.NewListEntitiesForPolicyPaginator(svc, input)
+
+	var result *iam.ListEntitiesForPolicyOutput
+	for paginator.HasMorePages() {
+		pageCtx, pageCancel := context.WithTimeout(parentCtx, eksCallTimeout)
+		page, err := paginator.NextPage(pageCtx)
+		pageCancel()
+		if err != nil {
+			return nil, err
+		}
+		if result == nil {
+			result = page
+			continue
+		}
+		result.PolicyGroups = append(result.PolicyGroups, page.PolicyGroups...)
+		result.PolicyUsers = append(result.PolicyUsers, page.PolicyUsers...)
+		result.PolicyRoles = append(result.PolicyRoles, page.PolicyRoles...)
+	}
+	result.IsTruncated = false
+	result.Marker = nil
+	return result, nil
 }
 
 func (eksSupport *EKSSupport) GetPolicyVersion(region string) (*ListPolicyVersion, error) {
