@@ -278,6 +278,7 @@ func (eksSupport *EKSSupport) GetListEntitiesForPolicies(region string) (*ListEn
 	if err != nil {
 		return nil, fmt.Errorf("error: fail to load AWS SDK default %v", err)
 	}
+	awsConfig.Region = region
 	svc := iam.NewFromConfig(awsConfig)
 	input := &iam.ListPoliciesInput{}
 
