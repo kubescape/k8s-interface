@@ -527,13 +527,23 @@ func TestIAMInventoryUsesTheGivenRegion(t *testing.T) {
 	t.Setenv("AWS_SECRET_ACCESS_KEY", "test")
 
 	eksSupport := NewEKSSupport()
-	for name, call := range map[string]func() error{
-		"GetListEntitiesForPolicies": func() error { _, err := eksSupport.GetListEntitiesForPolicies("eu-west-1"); return err },
-		"GetPolicyVersion":           func() error { _, err := eksSupport.GetPolicyVersion("eu-west-1"); return err },
+	listEntities := func(region string) error { _, err := eksSupport.GetListEntitiesForPolicies(region); return err }
+	policyVersion := func(region string) error { _, err := eksSupport.GetPolicyVersion(region); return err }
+	for _, tt := range []struct {
+		name      string
+		call      func(region string) error
+		region    string
+		envRegion string
+	}{
+		{name: "GetListEntitiesForPolicies", call: listEntities, region: "eu-west-1"},
+		{name: "GetListEntitiesForPolicies, other region in the environment", call: listEntities, region: "eu-west-1", envRegion: "us-east-1"},
+		{name: "GetListEntitiesForPolicies, region only in the environment", call: listEntities, envRegion: "eu-west-1"},
+		{name: "GetPolicyVersion", call: policyVersion, region: "eu-west-1"},
 	} {
-		t.Run(name, func(t *testing.T) {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("AWS_REGION", tt.envRegion)
 			credentials = nil
-			require.NoError(t, call())
+			require.NoError(t, tt.call(tt.region))
 			require.Len(t, credentials, 1)
 			assert.Contains(t, credentials[0], "/eu-west-1/iam/aws4_request")
 		})
