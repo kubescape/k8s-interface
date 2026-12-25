@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -500,4 +501,51 @@ func TestGetListEntitiesForPolicies_RegressionBeyond30s(t *testing.T) {
 	require.NotNil(t, out)
 	assert.Len(t, out.EntitiesForPolicies, policyCount)
 	assert.Greater(t, elapsed, 30*time.Second, "total elapsed time must exceed 30 seconds to validate regression fix")
+}
+
+// The region comes from the caller, which may know it only from KS_CLOUD_REGION or from
+// the cluster ARN. Without it the SDK fails with "Invalid Configuration: Missing Region".
+func TestIAMInventoryUsesTheGivenRegion(t *testing.T) {
+	var credentials []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		credentials = append(credentials, r.Header.Get("Authorization"))
+		w.Header().Set("Content-Type", "text/xml")
+		w.Write([]byte(`
+<ListPoliciesResponse xmlns="https://iam.amazonaws.com/doc/2010-05-08/">
+  <ListPoliciesResult><Policies/><IsTruncated>false</IsTruncated></ListPoliciesResult>
+</ListPoliciesResponse>`))
+	}))
+	defer server.Close()
+
+	noConfig := filepath.Join(t.TempDir(), "none")
+	t.Setenv("AWS_CONFIG_FILE", noConfig)
+	t.Setenv("AWS_SHARED_CREDENTIALS_FILE", noConfig)
+	t.Setenv("AWS_REGION", "")
+	t.Setenv("AWS_DEFAULT_REGION", "")
+	t.Setenv("AWS_ENDPOINT_URL", server.URL)
+	t.Setenv("AWS_ACCESS_KEY_ID", "test")
+	t.Setenv("AWS_SECRET_ACCESS_KEY", "test")
+
+	eksSupport := NewEKSSupport()
+	listEntities := func(region string) error { _, err := eksSupport.GetListEntitiesForPolicies(region); return err }
+	policyVersion := func(region string) error { _, err := eksSupport.GetPolicyVersion(region); return err }
+	for _, tt := range []struct {
+		name      string
+		call      func(region string) error
+		region    string
+		envRegion string
+	}{
+		{name: "GetListEntitiesForPolicies", call: listEntities, region: "eu-west-1"},
+		{name: "GetListEntitiesForPolicies, other region in the environment", call: listEntities, region: "eu-west-1", envRegion: "us-east-1"},
+		{name: "GetListEntitiesForPolicies, region only in the environment", call: listEntities, envRegion: "eu-west-1"},
+		{name: "GetPolicyVersion", call: policyVersion, region: "eu-west-1"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("AWS_REGION", tt.envRegion)
+			credentials = nil
+			require.NoError(t, tt.call(tt.region))
+			require.Len(t, credentials, 1)
+			assert.Contains(t, credentials[0], "/eu-west-1/iam/aws4_request")
+		})
+	}
 }

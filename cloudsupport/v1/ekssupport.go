@@ -290,6 +290,10 @@ func (eksSupport *EKSSupport) GetListEntitiesForPolicies(region string) (*ListEn
 	if err != nil {
 		return nil, fmt.Errorf("error: fail to load AWS SDK default %v", err)
 	}
+	// Without a region from the caller, the one of the environment stays.
+	if region != "" {
+		awsConfig.Region = region
+	}
 	svc := iam.NewFromConfig(awsConfig)
 	input := &iam.ListPoliciesInput{}
 
