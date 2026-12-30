@@ -618,20 +618,49 @@ func (w *Workload) GetJobID() *apis.JobTracking {
 	return &jobTracking
 }
 
+// getAllContainers returns the containers, init containers and ephemeral containers.
+// Their names are unique within a pod.
+func (w *Workload) getAllContainers() ([]corev1.Container, error) {
+	containers, err := w.GetContainers()
+	if err != nil {
+		return nil, err
+	}
+	initContainers, err := w.GetInitContainers()
+	if err != nil {
+		return nil, err
+	}
+	containers = append(containers, initContainers...)
+	ephemeralContainers, err := w.GetEphemeralContainers()
+	if err != nil {
+		return nil, err
+	}
+	for _, container := range ephemeralContainers {
+		containers = append(containers, corev1.Container(container.EphemeralContainerCommon))
+	}
+	return containers, nil
+}
+
 // Returns map of container name to container's secrets
 func (w *Workload) GetSecretsOfContainer() (map[string][]string, error) {
-	mapMountToSecretName := make(map[string]string)
+	mapMountToSecretNames := make(map[string][]string)
 	volumes, err := w.GetVolumes()
 	if err != nil {
 		return nil, err
 	}
 	for _, volume := range volumes {
 		if volume.Secret != nil {
-			mapMountToSecretName[volume.Name] = volume.Secret.SecretName
+			mapMountToSecretNames[volume.Name] = []string{volume.Secret.SecretName}
+		}
+		if volume.Projected != nil {
+			for _, source := range volume.Projected.Sources {
+				if source.Secret != nil {
+					mapMountToSecretNames[volume.Name] = append(mapMountToSecretNames[volume.Name], source.Secret.Name)
+				}
+			}
 		}
 	}
 
-	containers, err := w.GetContainers()
+	containers, err := w.getAllContainers()
 	if err != nil {
 		return nil, err
 	}
@@ -640,7 +669,7 @@ func (w *Workload) GetSecretsOfContainer() (map[string][]string, error) {
 	for _, container := range containers {
 		secretsOfContainer[container.Name] = []string{}
 		for _, volumeMount := range container.VolumeMounts {
-			if secretName, ok := mapMountToSecretName[volumeMount.Name]; ok {
+			for _, secretName := range mapMountToSecretNames[volumeMount.Name] {
 				if !slices.Contains(secretsOfContainer[container.Name], secretName) {
 					secretsOfContainer[container.Name] = append(secretsOfContainer[container.Name], secretName)
 				}
@@ -666,19 +695,33 @@ func (w *Workload) GetSecretsOfContainer() (map[string][]string, error) {
 	return secretsOfContainer, nil
 }
 
+// isServiceAccountCA reports whether a projected ConfigMap is a CA bundle of the
+// token volume that Kubernetes adds to pods. The workload does not ask for it.
+func isServiceAccountCA(volumeName, configMapName string) bool {
+	return strings.HasPrefix(volumeName, "kube-api-access-") &&
+		(configMapName == "kube-root-ca.crt" || configMapName == "openshift-service-ca.crt")
+}
+
 // Returns map of container name to container's configmaps
 func (w *Workload) GetConfigMapsOfContainer() (map[string][]string, error) {
-	mapMountToConfigMapName := make(map[string]string)
+	mapMountToConfigMapNames := make(map[string][]string)
 	volumes, err := w.GetVolumes()
 	if err != nil {
 		return nil, err
 	}
 	for _, volume := range volumes {
 		if volume.ConfigMap != nil {
-			mapMountToConfigMapName[volume.Name] = volume.ConfigMap.Name
+			mapMountToConfigMapNames[volume.Name] = []string{volume.ConfigMap.Name}
+		}
+		if volume.Projected != nil {
+			for _, source := range volume.Projected.Sources {
+				if source.ConfigMap != nil && !isServiceAccountCA(volume.Name, source.ConfigMap.Name) {
+					mapMountToConfigMapNames[volume.Name] = append(mapMountToConfigMapNames[volume.Name], source.ConfigMap.Name)
+				}
+			}
 		}
 	}
-	containers, err := w.GetContainers()
+	containers, err := w.getAllContainers()
 	if err != nil {
 		return nil, err
 	}
@@ -687,7 +730,7 @@ func (w *Workload) GetConfigMapsOfContainer() (map[string][]string, error) {
 	for _, container := range containers {
 		configMapsOfContainer[container.Name] = []string{}
 		for _, volumeMount := range container.VolumeMounts {
-			if configMapName, ok := mapMountToConfigMapName[volumeMount.Name]; ok {
+			for _, configMapName := range mapMountToConfigMapNames[volumeMount.Name] {
 				if !slices.Contains(configMapsOfContainer[container.Name], configMapName) {
 					configMapsOfContainer[container.Name] = append(configMapsOfContainer[container.Name], configMapName)
 				}
