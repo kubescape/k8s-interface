@@ -42,37 +42,45 @@ func GetCloudMetadata(ctx context.Context, node *corev1.Node, nodeName string) (
 		metadata = extractDigitalOceanMetadata(node, metadata)
 	case strings.HasPrefix(providerID, "openstack://"):
 		metadata.Provider = armotypes.ProviderOpenStack
-		metadata = extractOpenstackMetadata(node, metadata)
+		setNodeMetadata(node, metadata)
+		metadata.AccountID = node.Labels["project.openstack.org/project-id"]
 	case strings.HasPrefix(providerID, "vsphere://"):
 		metadata.Provider = armotypes.ProviderVMware
 		metadata = extractVMwareMetadata(node, metadata)
 	case strings.HasPrefix(providerID, "alicloud://"):
 		metadata.Provider = armotypes.ProviderAlibaba
-		metadata = extractAlibabaMetadata(node, metadata)
+		setNodeMetadata(node, metadata)
+		metadata.AccountID = node.Labels["alibabacloud.com/account-id"]
 	case strings.HasPrefix(providerID, "ibm://"):
 		metadata.Provider = armotypes.ProviderIBM
-		metadata = extractIBMMetadata(node, metadata)
+		setNodeMetadata(node, metadata)
+		metadata.AccountID = node.Labels["ibm-cloud.kubernetes.io/account-id"]
 	case strings.HasPrefix(providerID, "oci://"):
 		metadata.Provider = armotypes.ProviderOracle
-		metadata = extractOracleMetadata(node, metadata)
+		setNodeMetadata(node, metadata)
+		metadata.AccountID = node.Labels["oci.oraclecloud.com/compartment-id"]
 	case strings.HasPrefix(providerID, "linode://"):
 		metadata.Provider = armotypes.ProviderLinode
 		metadata = extractLinodeMetadata(node, metadata)
 	case strings.HasPrefix(providerID, "scaleway://"):
 		metadata.Provider = armotypes.ProviderScaleway
-		metadata = extractScalewayMetadata(node, metadata)
+		setNodeMetadata(node, metadata)
+		metadata.AccountID = node.Labels["scaleway.com/organization-id"]
 	case strings.HasPrefix(providerID, "vultr://"):
 		metadata.Provider = armotypes.ProviderVultr
-		metadata = extractVultrMetadata(node, metadata)
+		setNodeMetadata(node, metadata)
 	case strings.HasPrefix(providerID, "hcloud://"):
 		metadata.Provider = armotypes.ProviderHetzner
-		metadata = extractHetznerMetadata(node, metadata)
+		setNodeMetadata(node, metadata)
+		metadata.AccountID = node.Labels["hcloud.hetzner.cloud/project-id"]
 	case strings.HasPrefix(providerID, "equinixmetal://"):
 		metadata.Provider = armotypes.ProviderEquinixMetal
-		metadata = extractEquinixMetalMetadata(node, metadata)
+		setNodeMetadata(node, metadata)
+		metadata.AccountID = node.Labels["metal.equinix.com/project-id"]
 	case strings.HasPrefix(providerID, "exoscale://"):
 		metadata.Provider = armotypes.ProviderExoscale
-		metadata = extractExoscaleMetadata(node, metadata)
+		setNodeMetadata(node, metadata)
+		metadata.AccountID = node.Labels["exoscale.com/organization-id"]
 	default:
 		metadata.Provider = armotypes.ProviderOther
 		if v := ctx.Value(TestMode); v != nil {
@@ -97,19 +105,21 @@ func GetCloudMetadata(ctx context.Context, node *corev1.Node, nodeName string) (
 	return metadata, nil
 }
 
-func extractAWSMetadata(node *corev1.Node, metadata *armotypes.CloudMetadata) *armotypes.CloudMetadata {
-	metadata.HostType = armotypes.HostTypeEc2
-	// Extract from labels
+// setNodeMetadata sets the metadata most providers expose the same way: the well-known
+// node labels, and the instance ID as the last segment of the provider ID
+// (e.g. aws:///us-west-2a/i-1234567890abcdef0 or openstack:///instance-id).
+func setNodeMetadata(node *corev1.Node, metadata *armotypes.CloudMetadata) {
 	metadata.InstanceType = node.Labels["node.kubernetes.io/instance-type"]
 	metadata.Region = node.Labels["topology.kubernetes.io/region"]
 	metadata.Zone = node.Labels["topology.kubernetes.io/zone"]
 
-	// Extract instance ID from provider ID
-	// Format: aws:///us-west-2a/i-1234567890abcdef0
 	parts := strings.Split(node.Spec.ProviderID, "/")
-	if len(parts) > 0 {
-		metadata.InstanceID = parts[len(parts)-1]
-	}
+	metadata.InstanceID = parts[len(parts)-1]
+}
+
+func extractAWSMetadata(node *corev1.Node, metadata *armotypes.CloudMetadata) *armotypes.CloudMetadata {
+	metadata.HostType = armotypes.HostTypeEc2
+	setNodeMetadata(node, metadata)
 
 	// Extract account ID from annotations if available
 	if accountID, ok := node.Annotations["eks.amazonaws.com/account-id"]; ok {
@@ -207,27 +217,6 @@ func extractDigitalOceanMetadata(node *corev1.Node, metadata *armotypes.CloudMet
 	return metadata
 }
 
-func extractOpenstackMetadata(node *corev1.Node, metadata *armotypes.CloudMetadata) *armotypes.CloudMetadata {
-	// Extract from labels
-	metadata.InstanceType = node.Labels["node.kubernetes.io/instance-type"]
-	metadata.Region = node.Labels["topology.kubernetes.io/region"]
-	metadata.Zone = node.Labels["topology.kubernetes.io/zone"]
-
-	// Extract instance ID from provider ID
-	// Format: openstack:///instance-id
-	parts := strings.Split(node.Spec.ProviderID, "/")
-	if len(parts) > 0 {
-		metadata.InstanceID = parts[len(parts)-1]
-	}
-
-	// Extract project ID if available
-	if projectID, ok := node.Labels["project.openstack.org/project-id"]; ok {
-		metadata.AccountID = projectID
-	}
-
-	return metadata
-}
-
 func extractVMwareMetadata(node *corev1.Node, metadata *armotypes.CloudMetadata) *armotypes.CloudMetadata {
 	// Extract from labels
 	metadata.InstanceType = node.Labels["node.kubernetes.io/instance-type"]
@@ -248,85 +237,12 @@ func extractVMwareMetadata(node *corev1.Node, metadata *armotypes.CloudMetadata)
 	return metadata
 }
 
-func extractAlibabaMetadata(node *corev1.Node, metadata *armotypes.CloudMetadata) *armotypes.CloudMetadata {
-	// Extract from labels
-	metadata.InstanceType = node.Labels["node.kubernetes.io/instance-type"]
-	metadata.Region = node.Labels["topology.kubernetes.io/region"]
-	metadata.Zone = node.Labels["topology.kubernetes.io/zone"]
-
-	// Extract instance ID from provider ID
-	// Format: alicloud:///instance-id
-	parts := strings.Split(node.Spec.ProviderID, "/")
-	if len(parts) > 0 {
-		metadata.InstanceID = parts[len(parts)-1]
-	}
-
-	// Extract account ID if available
-	if accountID, ok := node.Labels["alibabacloud.com/account-id"]; ok {
-		metadata.AccountID = accountID
-	}
-
-	return metadata
-}
-
-func extractIBMMetadata(node *corev1.Node, metadata *armotypes.CloudMetadata) *armotypes.CloudMetadata {
-	// Extract from labels
-	metadata.InstanceType = node.Labels["node.kubernetes.io/instance-type"]
-	metadata.Region = node.Labels["topology.kubernetes.io/region"]
-	metadata.Zone = node.Labels["topology.kubernetes.io/zone"]
-
-	// Extract instance ID from provider ID
-	// Format: ibm:///instance-id
-	parts := strings.Split(node.Spec.ProviderID, "/")
-	if len(parts) > 0 {
-		metadata.InstanceID = parts[len(parts)-1]
-	}
-
-	// Extract account ID if available
-	if accountID, ok := node.Labels["ibm-cloud.kubernetes.io/account-id"]; ok {
-		metadata.AccountID = accountID
-	}
-
-	return metadata
-}
-
-func extractOracleMetadata(node *corev1.Node, metadata *armotypes.CloudMetadata) *armotypes.CloudMetadata {
-	// Extract from labels
-	metadata.InstanceType = node.Labels["node.kubernetes.io/instance-type"]
-	metadata.Region = node.Labels["topology.kubernetes.io/region"]
-	metadata.Zone = node.Labels["topology.kubernetes.io/zone"]
-
-	// Extract OCID from provider ID
-	// Format: oci:///ocid
-	parts := strings.Split(node.Spec.ProviderID, "/")
-	if len(parts) > 0 {
-		metadata.InstanceID = parts[len(parts)-1]
-	}
-
-	// Extract compartment ID if available
-	if compartmentID, ok := node.Labels["oci.oraclecloud.com/compartment-id"]; ok {
-		metadata.AccountID = compartmentID
-	}
-
-	return metadata
-}
-
 func extractLinodeMetadata(node *corev1.Node, metadata *armotypes.CloudMetadata) *armotypes.CloudMetadata {
-	// Extract from labels
-	metadata.InstanceType = node.Labels["node.kubernetes.io/instance-type"]
-	metadata.Region = node.Labels["topology.kubernetes.io/region"]
-	metadata.Zone = node.Labels["topology.kubernetes.io/zone"]
+	setNodeMetadata(node, metadata)
 
 	// Use Linode-specific region label if available
 	if liNodeRegion, ok := node.Labels["topology.linode.com/region"]; ok && metadata.Region == "" {
 		metadata.Region = liNodeRegion
-	}
-
-	// Extract Linode ID from provider ID
-	// Format: linode:///linode-id
-	parts := strings.Split(node.Spec.ProviderID, "/")
-	if len(parts) > 0 {
-		metadata.InstanceID = parts[len(parts)-1]
 	}
 
 	// Check for Linode-specific private IP annotation
@@ -337,106 +253,6 @@ func extractLinodeMetadata(node *corev1.Node, metadata *armotypes.CloudMetadata)
 	// Check for Linode-specific hostname label
 	if hostname, ok := node.Labels["kubernetes.io/hostname"]; ok && metadata.Hostname == "" {
 		metadata.Hostname = hostname
-	}
-
-	return metadata
-}
-
-func extractScalewayMetadata(node *corev1.Node, metadata *armotypes.CloudMetadata) *armotypes.CloudMetadata {
-	// Extract from labels
-	metadata.InstanceType = node.Labels["node.kubernetes.io/instance-type"]
-	metadata.Region = node.Labels["topology.kubernetes.io/region"]
-	metadata.Zone = node.Labels["topology.kubernetes.io/zone"]
-
-	// Extract instance ID from provider ID
-	// Format: scaleway:///instance-id
-	parts := strings.Split(node.Spec.ProviderID, "/")
-	if len(parts) > 0 {
-		metadata.InstanceID = parts[len(parts)-1]
-	}
-
-	// Extract organization ID if available
-	if orgID, ok := node.Labels["scaleway.com/organization-id"]; ok {
-		metadata.AccountID = orgID
-	}
-
-	return metadata
-}
-
-func extractVultrMetadata(node *corev1.Node, metadata *armotypes.CloudMetadata) *armotypes.CloudMetadata {
-	// Extract from labels
-	metadata.InstanceType = node.Labels["node.kubernetes.io/instance-type"]
-	metadata.Region = node.Labels["topology.kubernetes.io/region"]
-	metadata.Zone = node.Labels["topology.kubernetes.io/zone"]
-
-	// Extract instance ID from provider ID
-	// Format: vultr:///instance-id
-	parts := strings.Split(node.Spec.ProviderID, "/")
-	if len(parts) > 0 {
-		metadata.InstanceID = parts[len(parts)-1]
-	}
-
-	return metadata
-}
-
-func extractHetznerMetadata(node *corev1.Node, metadata *armotypes.CloudMetadata) *armotypes.CloudMetadata {
-	// Extract from labels
-	metadata.InstanceType = node.Labels["node.kubernetes.io/instance-type"]
-	metadata.Region = node.Labels["topology.kubernetes.io/region"]
-	metadata.Zone = node.Labels["topology.kubernetes.io/zone"]
-
-	// Extract server ID from provider ID
-	// Format: hcloud:///server-id
-	parts := strings.Split(node.Spec.ProviderID, "/")
-	if len(parts) > 0 {
-		metadata.InstanceID = parts[len(parts)-1]
-	}
-
-	// Extract project ID if available
-	if projectID, ok := node.Labels["hcloud.hetzner.cloud/project-id"]; ok {
-		metadata.AccountID = projectID
-	}
-
-	return metadata
-}
-
-func extractEquinixMetalMetadata(node *corev1.Node, metadata *armotypes.CloudMetadata) *armotypes.CloudMetadata {
-	// Extract from labels
-	metadata.InstanceType = node.Labels["node.kubernetes.io/instance-type"]
-	metadata.Region = node.Labels["topology.kubernetes.io/region"]
-	metadata.Zone = node.Labels["topology.kubernetes.io/zone"]
-
-	// Extract device ID from provider ID
-	// Format: equinixmetal:///device-id
-	parts := strings.Split(node.Spec.ProviderID, "/")
-	if len(parts) > 0 {
-		metadata.InstanceID = parts[len(parts)-1]
-	}
-
-	// Extract project ID if available
-	if projectID, ok := node.Labels["metal.equinix.com/project-id"]; ok {
-		metadata.AccountID = projectID
-	}
-
-	return metadata
-}
-
-func extractExoscaleMetadata(node *corev1.Node, metadata *armotypes.CloudMetadata) *armotypes.CloudMetadata {
-	// Extract from labels
-	metadata.InstanceType = node.Labels["node.kubernetes.io/instance-type"]
-	metadata.Region = node.Labels["topology.kubernetes.io/region"]
-	metadata.Zone = node.Labels["topology.kubernetes.io/zone"]
-
-	// Extract instance ID from provider ID
-	// Format: exoscale:///instance-id
-	parts := strings.Split(node.Spec.ProviderID, "/")
-	if len(parts) > 0 {
-		metadata.InstanceID = parts[len(parts)-1]
-	}
-
-	// Extract organization ID if available
-	if orgID, ok := node.Labels["exoscale.com/organization-id"]; ok {
-		metadata.AccountID = orgID
 	}
 
 	return metadata
