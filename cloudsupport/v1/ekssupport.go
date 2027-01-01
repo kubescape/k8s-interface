@@ -386,7 +386,9 @@ func (eksSupport *EKSSupport) GetPolicyVersion(region string) (*ListPolicyVersio
 			return nil, fmt.Errorf("error: fail to decode Document field: %v", err)
 		}
 		pDocument := PolicyVersionDocument{}
-		json.Unmarshal([]byte(policyVersionDocument), &pDocument)
+		if err := json.Unmarshal([]byte(policyVersionDocument), &pDocument); err != nil {
+			return nil, fmt.Errorf("error: fail to parse the document of policy %s: %w", *policy.Arn, err)
+		}
 
 		policyVersionContents[*policy.Arn] = &pDocument
 	}
